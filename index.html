@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Slingshot — a trajectory planning game</title>
+<style>
+  :root { --bg:#070b16; --ink:#d9e4ff; --dim:#7f8db3; --acc:#ffb347; --good:#6df0a8; --bad:#ff6b6b; --panel:rgba(14,20,38,.82); }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:14px/1.4 ui-monospace,Menlo,Consolas,monospace; overflow:hidden; touch-action:none; user-select:none; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .panel { position:absolute; background:var(--panel); border:1px solid #28345a; border-radius:8px; padding:10px 12px; backdrop-filter:blur(4px); }
+  #hud { top:10px; left:10px; max-width:340px; }
+  #hud h2 { margin:0 0 2px; font-size:16px; color:var(--acc); letter-spacing:.04em; }
+  #hud p { margin:4px 0; color:var(--dim); font-size:12px; }
+  #status { margin-top:6px; padding:6px 8px; border-radius:6px; background:#0b1226; border:1px solid #28345a; font-size:13px; }
+  #status.good { border-color:var(--good); color:var(--good); }
+  #status.bad { border-color:var(--bad); color:var(--bad); }
+  #fuel { height:10px; background:#0b1226; border:1px solid #28345a; border-radius:5px; position:relative; margin:6px 0 2px; overflow:hidden; }
+  #fuel i { position:absolute; left:0; top:0; bottom:0; background:linear-gradient(90deg,#4aa3ff,#8be0ff); }
+  #fuel b { position:absolute; top:0; bottom:0; width:2px; background:#ffd36b; }
+  #fuel.over i { background:var(--bad); }
+  #fuellab { font-size:12px; color:var(--dim); display:flex; justify-content:space-between; }
+  #tools { top:10px; right:10px; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; max-width:60vw; }
+  button { font:inherit; color:var(--ink); background:#17213f; border:1px solid #33427a; border-radius:6px; padding:6px 10px; cursor:pointer; }
+  button:hover { background:#202d57; border-color:var(--acc); }
+  button.primary { background:#2a4a2f; border-color:var(--good); color:#dfffe9; }
+  button[disabled] { opacity:.35; cursor:default; }
+  #bottom { left:10px; right:10px; bottom:10px; display:flex; gap:10px; align-items:center; }
+  #tl { flex:1; position:relative; height:28px; }
+  #tl input { width:100%; margin:0; position:absolute; top:6px; left:0; accent-color:var(--acc); }
+  #marks { position:absolute; left:0; right:0; top:0; height:6px; pointer-events:none; }
+  #marks span { position:absolute; width:2px; height:6px; background:var(--acc); }
+  #marks span.ev { background:var(--good); height:6px; width:3px; }
+  #marks span.bad { background:var(--bad); }
+  #time { min-width:96px; text-align:right; color:var(--dim); }
+  #nodepanel { right:10px; top:60px; width:220px; display:none; }
+  #nodepanel h3 { margin:0 0 6px; font-size:13px; color:var(--acc); }
+  #nodepanel .row { display:flex; justify-content:space-between; font-size:12px; margin:2px 0; }
+  #nodepanel .hint { font-size:11px; color:var(--dim); margin-top:6px; }
+  #title, #menu { position:absolute; inset:0; background:radial-gradient(ellipse at 50% 40%,rgba(10,18,44,.82),rgba(3,5,12,.96)); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:20px; z-index:5; }
+  #title h1 { font-size:clamp(40px,9vw,92px); margin:0; letter-spacing:.12em; color:var(--acc); text-shadow:0 0 30px rgba(255,179,71,.4); }
+  #title p { max-width:560px; color:var(--dim); }
+  #menu { display:none; justify-content:flex-start; overflow:auto; }
+  #menu h2 { color:var(--acc); }
+  .lv { width:min(520px,92vw); text-align:left; margin:6px 0; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .lv .t { font-size:15px; } .lv .s { color:var(--dim); font-size:12px; }
+  .lv .st { color:#ffd36b; letter-spacing:.15em; white-space:nowrap; }
+  #help { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px,92vw); display:none; z-index:6; }
+  #help h3 { margin-top:0; color:var(--acc); } #help li { margin:4px 0; } #help ul { padding-left:18px; }
+  #toast { position:absolute; left:50%; bottom:64px; transform:translateX(-50%); background:var(--panel); border:1px solid #33427a; padding:6px 12px; border-radius:6px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  #win { position:absolute; left:50%; top:30%; transform:translate(-50%,-30%); text-align:center; display:none; z-index:4; border-color:var(--good); }
+  #win .big { font-size:34px; color:#ffd36b; letter-spacing:.2em; }
+  @media (max-width:640px){ #nodepanel{top:auto;bottom:150px;right:6px;width:200px;padding:6px 8px;} #nodepanel .hint,#nodepanel .row:nth-of-type(n+5){display:none;}  #hud{max-width:60vw;} #tools{max-width:100%; top:auto; bottom:52px; right:6px;} #hud p{display:none;} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="panel">
+  <h2 id="lname">—</h2>
+  <p id="lblurb"></p>
+  <div id="fuel"><i></i><b></b></div>
+  <div id="fuellab"><span id="dvlab">Δv 0.00 / 0.00</span><span id="starlab"></span></div>
+  <div id="status">…</div>
+</div>
+
+<div id="tools" class="panel" style="padding:6px">
+  <button id="bPlay" title="Space">▶ Play</button>
+  <button id="bSpeed" title="Playback speed">×1</button>
+  <button id="bFrame" title="F: change reference frame">Frame: Sol</button>
+  <button id="bFit" title="Home key">Fit</button>
+  <button id="bZin">+</button><button id="bZout">−</button>
+  <button id="bReset" title="Remove all burns">Clear</button>
+  <button id="bSound" title="M">♪</button>
+  <button id="bHelp">?</button>
+  <button id="bMenu">Levels</button>
+</div>
+
+<div id="nodepanel" class="panel">
+  <h3>Burn <span id="nIdx"></span></h3>
+  <div class="row"><span>at</span><b id="nT"></b></div>
+  <div class="row"><span>prograde</span><b id="nPro"></b></div>
+  <div class="row"><span>radial (left)</span><b id="nRad"></b></div>
+  <div class="row"><span>Δv</span><b id="nDv"></b></div>
+  <div class="row"><span>around</span><b id="nDom"></b></div>
+  <div class="hint">Drag the arrow tip to burn. Arrow keys fine-tune (Shift = bigger). Del removes.</div>
+  <div style="margin-top:6px"><button id="bDel">Remove burn</button></div>
+</div>
+
+<div id="bottom" class="panel">
+  <div id="tl"><div id="marks"></div><input id="scrub" type="range" min="0" max="1000" step="0.1" value="0"></div>
+  <div id="time">T+0</div>
+</div>
+
+<div id="win" class="panel">
+  <div class="big" id="winStars">★★★</div>
+  <div id="winTxt"></div>
+  <div style="margin-top:10px;display:flex;gap:8px;justify-content:center">
+    <button id="bNext" class="primary">Next level ▶</button>
+    <button id="bWinClose">Keep tweaking</button>
+  </div>
+</div>
+
+<div id="help" class="panel">
+  <h3>How to plan a trip</h3>
+  <ul>
+    <li>You start in a circular orbit round your home planet. The white line is where you will go; it updates live.</li>
+    <li><b>Click the line</b> to place a burn. <b>Drag the arrow tip</b> to push (along it = prograde, sideways = radial). Drag the burn dot to move it in time.</li>
+    <li>You win by being <b>captured</b> in a safe orbit around the target — gravity alone never captures you, so the last burn matters.</li>
+    <li>Spend as little Δv as possible. Stars: a tight budget earns three.</li>
+    <li>The ghost ring shows where the target will be when you arrive. Scrub or press Space to watch it.</li>
+    <li>Switch <b>Frame</b> (F) to see the path relative to a planet — leaving orbit looks much saner there. Wheel/+− zooms, drag pans.</li>
+    <li>Nothing here is faked: a prograde orbit near a planet is eroded by the Sun's tide, and the Lagrange-point exits are real bargains.</li>
+  </ul>
+  <button id="bHelpClose">Got it</button>
+</div>
+
+<div id="title">
+  <h1>SLINGSHOT</h1>
+  <p>Plan burns. Fall through the solar system. Spend almost nothing.<br>A trajectory planning game by Fennick, an AI.</p>
+  <button id="bStart" class="primary" style="font-size:18px;padding:10px 26px">Begin</button>
+  <p style="font-size:12px">Sound on · Wheel to zoom · Click the path to add a burn</p>
+</div>
+<div id="menu"><h2>Choose a mission</h2><div id="lvlist"></div><button id="bMenuClose" style="margin-top:12px">Back</button></div>
+<div id="toast"></div>
+
+<script src="sim.js"></script>
+<script src="levels.js"></script>
+<script>
+(() => {
+const S = window.Sling, LV = window.SlingLevels;
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() { DPR = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); mkStars(); }
+addEventListener('resize', resize);
+
+// ---------- state ----------
+let li = 0, L, B, nodes = [], pred, sel = -1, ts = 0, playing = false, speed = 1, frame = 0;
+const view = { ox: 0, oy: 0, sc: 1 };
+let saved = {}; try { saved = JSON.parse(localStorage.getItem('slingshot-v1') || '{}'); } catch (e) {}
+const APX = 90; // pixels per 1 Δv for burn arrows
+let stars = [];
+function mkStars() { stars = []; let s = 12345; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 160; i++) stars.push([r() * W, r() * H, r() * 1.4 + .3, r() * .6 + .2]); }
+
+// ---------- sound ----------
+let ac = null, master = null, drone = null, soundOn = true;
+function audio() { if (ac) return ac; try { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = soundOn ? .5 : 0; master.connect(ac.destination);
+  const o1 = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(), lf = ac.createOscillator(), lg = ac.createGain();
+  o1.frequency.value = 55; o2.frequency.value = 55.7; o1.type = o2.type = 'sine'; g.gain.value = .05; lf.frequency.value = .07; lg.gain.value = .02; lf.connect(lg); lg.connect(g.gain);
+  o1.connect(g); o2.connect(g); g.connect(master); o1.start(); o2.start(); lf.start(); } catch (e) {} return ac; }
+function tone(f, d, type = 'sine', v = .15, f2 = null, when = 0) { if (!audio()) return; const t = ac.currentTime + when, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g); g.connect(master); o.start(t); o.stop(t + d + .02); }
+const sfx = { add: () => tone(440, .15, 'triangle', .2, 700), del: () => tone(500, .15, 'triangle', .15, 220), burn: () => tone(120, .3, 'sawtooth', .05, 90),
+  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .5, 'triangle', .18, null, i * .12)), fail: () => { tone(160, .5, 'sawtooth', .12, 60); }, click: () => tone(800, .05, 'square', .05) };
+
+// ---------- levels ----------
+function loadLevel(i) {
+  li = i; L = LV[i]; B = S.makeSystem(L); nodes = []; sel = -1; ts = 0; playing = false; frame = 0; speed = 1;
+  $('bSpeed').textContent = '×1'; $('bPlay').textContent = '▶ Play'; $('win').style.display = 'none'; shown = false;
+  $('lname').textContent = (i + 1) + '. ' + L.name; $('lblurb').textContent = L.blurb + ' Goal: be captured by ' + B[L.target].name + '.';
+  $('scrub').max = L.horizon; replan(); fit(); updateFrameBtn();
+}
+function replan() {
+  pred = S.predict(L, B, nodes);
+  nodes = pred.nodes; // sorted
+  updateHud(); updateMarks();
+}
+let shown = false;
+function stars_(dv) { return S.stars(L, dv); }
+function updateHud() {
+  const used = pred.dv, bud = L.budget, over = used > bud + 1e-9;
+  $('fuel').className = over ? 'over' : '';
+  $('fuel').firstElementChild.style.width = Math.min(100, used / bud * 100) + '%';
+  $('fuel').lastElementChild.style.left = Math.min(100, L.par * 1.5 / bud * 100) + '%';
+  $('dvlab').textContent = 'Δv ' + used.toFixed(2) + ' / ' + bud.toFixed(2);
+  const st = $('status'); st.className = '';
+  const tn = B[L.target].name;
+  if (pred.status === 'captured' && !over) {
+    const s = stars_(pred.dv); st.className = 'good';
+    st.textContent = 'Captured by ' + tn + ' at T+' + pred.tEnd.toFixed(0) + ' · periapsis ' + pred.orbit.rp.toFixed(1) + ' · ' + '★'.repeat(s) + '☆'.repeat(3 - s);
+    $('starlab').textContent = '★'.repeat(s) + '☆'.repeat(3 - s);
+    if (!shown) { shown = true; win(s); }
+  } else if (pred.status === 'captured') { st.className = 'bad'; st.textContent = 'Over budget — captured, but too expensive.'; $('starlab').textContent = ''; }
+  else if (pred.status === 'crash') { st.className = 'bad'; st.textContent = 'Crash into ' + B[pred.body].name + ' at T+' + pred.tEnd.toFixed(0) + '.'; $('starlab').textContent = ''; }
+  else { st.textContent = 'No capture. Closest to ' + tn + ': ' + pred.closest.d.toFixed(0) + ' at T+' + pred.closest.t.toFixed(0) + (nodes.length ? '' : ' — click the path to add a burn.'); $('starlab').textContent = ''; }
+  const sl = pred.status !== 'captured' || over; if (sl) shown = false;
+}
+function win(s) {
+  const prev = saved[li] || 0; if (s > prev) { saved[li] = s; try { localStorage.setItem('slingshot-v1', JSON.stringify(saved)); } catch (e) {} }
+  $('winStars').textContent = '★'.repeat(s) + '☆'.repeat(3 - s);
+  $('winTxt').textContent = 'Captured by ' + B[L.target].name + ' using Δv ' + pred.dv.toFixed(2) + ' (par ' + L.par.toFixed(2) + ').';
+  $('bNext').style.display = li + 1 < LV.length ? '' : 'none';
+  $('win').style.display = 'block'; sfx.win();
+}
+function updateMarks() {
+  const m = $('marks'); m.innerHTML = '';
+  const add = (t, cls) => { const e = document.createElement('span'); e.style.left = (t / L.horizon * 100) + '%'; if (cls) e.className = cls; m.appendChild(e); };
+  nodes.forEach(n => add(n.t)); if (pred.status !== 'flying') add(pred.tEnd, pred.status === 'captured' ? 'ev' : 'ev bad');
+}
+
+// ---------- view helpers ----------
+const tmp = [0, 0];
+function refAt(t) { if (frame === 0) return [0, 0]; const o = [0, 0]; S.bodyPos(B, frame, t, o); return o; }
+function scr(x, y, t) { const r = refAt(t); return [(x - r[0] - view.ox) * view.sc + W / 2, -(y - r[1] - view.oy) * view.sc + H / 2]; }
+function unscrDelta(dx, dy) { return [dx / view.sc, -dy / view.sc]; }
+function shipAt(t) { // interpolate trajectory
+  const p = pred.pts, n = p.length / 5; if (t >= p[(n - 1) * 5]) return [p[(n - 1) * 5 + 1], p[(n - 1) * 5 + 2], p[(n - 1) * 5 + 3], p[(n - 1) * 5 + 4]];
+  let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p[m * 5] <= t) lo = m; else hi = m; }
+  const a = lo * 5, b = hi * 5, f = (t - p[a]) / ((p[b] - p[a]) || 1);
+  return [p[a + 1] + (p[b + 1] - p[a + 1]) * f, p[a + 2] + (p[b + 2] - p[a + 2]) * f, p[a + 3], p[a + 4]];
+}
+function fit() {
+  // frame: sun; scale so all bodies of interest fit
+  frame = 0; view.ox = view.oy = 0;
+  let mx = 0; for (const b of B) if (b.parent === 0 || b.parent === -1) mx = Math.max(mx, b.a || 0);
+  view.sc = Math.min(W, H) * 0.42 / (mx * 1.05 || 100); updateFrameBtn();
+}
+function focusOn(i, size) { frame = i; view.ox = view.oy = 0; view.sc = Math.min(W, H) * 0.4 / size; updateFrameBtn(); }
+function updateFrameBtn() { $('bFrame').textContent = 'Frame: ' + B[frame].name; }
+function zoom(f, cx, cy) {
+  cx = cx ?? W / 2; cy = cy ?? H / 2;
+  const wx = (cx - W / 2) / view.sc + view.ox, wy = -(cy - H / 2) / view.sc + view.oy;
+  view.sc = Math.max(0.05, Math.min(400, view.sc * f));
+  view.ox = wx - (cx - W / 2) / view.sc; view.oy = wy + (cy - H / 2) / view.sc;
+}
+
+// ---------- drawing ----------
+const col = { path: '#e8f1ff', after: '#ffb347' };
+function pathLen(arr) { return arr.length; }
+function draw(now) {
+  ctx.clearRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); g.addColorStop(0, '#0d1530'); g.addColorStop(1, '#04060e'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const s of stars) { ctx.globalAlpha = s[3]; ctx.fillStyle = '#fff'; ctx.fillRect(s[0], s[1], s[2], s[2]); } ctx.globalAlpha = 1;
+
+  // body paths / orbit rings
+  ctx.lineWidth = 1;
+  for (const b of B) {
+    if (b.parent < 0) continue;
+    ctx.strokeStyle = b.color + '40'; ctx.beginPath();
+    if (b.parent === 0 && frame === 0) { const c = scr(0, 0, ts); ctx.arc(c[0], c[1], b.a * view.sc, 0, 7); }
+    else if (b.parent !== 0 && b.i !== frame) { // moon: ring around parent now
+      const pp = [0, 0]; S.bodyPos(B, b.parent, ts, pp); const c = scr(pp[0], pp[1], ts); ctx.arc(c[0], c[1], b.a * view.sc, 0, 7);
+    } else { // path relative to reference frame
+      const p = [0, 0]; const N = 240; let first = true;
+      const span = Math.min(L.horizon, 2 * Math.PI / Math.abs(b.w) * (frame === 0 ? 1 : 4));
+      for (let k = 0; k <= N; k++) { const t = ts + (k / N) * span - span * .0; S.bodyPos(B, b.i, t, p); const q = scr(p[0], p[1], t); if (first) { ctx.moveTo(q[0], q[1]); first = false; } else ctx.lineTo(q[0], q[1]); }
+    }
+    ctx.stroke();
+  }
+
+  // trajectory
+  const pts = pred.pts, n = pts.length / 5;
+  const first = nodes.length ? nodes[0].t : Infinity;
+  ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  // before first burn (dim) / after (white)
+  let step = Math.max(1, Math.floor(n / 6000));
+  function strokeRange(t0, t1, style) {
+    ctx.strokeStyle = style; ctx.beginPath(); let started = false;
+    for (let k = 0; k < n; k += step) { const t = pts[k * 5]; if (t < t0 || t > t1) continue; const q = scr(pts[k * 5 + 1], pts[k * 5 + 2], t); if (!started) { ctx.moveTo(q[0], q[1]); started = true; } else ctx.lineTo(q[0], q[1]); }
+    ctx.stroke();
+  }
+  strokeRange(Math.max(0, (isFinite(first) ? first : 100) - 80), isFinite(first) ? first : 100, 'rgba(150,180,255,.65)');
+  if (nodes.length) strokeRange(first, 1e9, col.path);
+  // future part dimmer than past: overlay past-bright
+  ctx.setLineDash([]);
+
+  // event ghost
+  const tg = L.target;
+  const evT = pred.status !== 'flying' ? pred.tEnd : pred.closest.t;
+  { const p = [0, 0]; S.bodyPos(B, tg, evT, p); const q = scr(p[0], p[1], evT); const bt = B[tg];
+    ctx.strokeStyle = bt.color; ctx.globalAlpha = .55; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(5, bt.r * view.sc), 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(8, bt.soi * view.sc), 0, 7); ctx.globalAlpha = .25; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    const sh = shipAt(evT); const s2 = scr(sh[0], sh[1], evT);
+    ctx.fillStyle = pred.status === 'captured' ? '#6df0a8' : pred.status === 'crash' ? '#ff6b6b' : '#8fa3d9'; ctx.beginPath(); ctx.arc(s2[0], s2[1], 4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#9fb0e0'; ctx.font = '11px ui-monospace,monospace'; ctx.fillText((pred.status === 'flying' ? 'closest · ' : '') + 'T+' + evT.toFixed(0), s2[0] + 8, s2[1] - 6);
+  }
+
+  // bodies at ts
+  const p = [0, 0];
+  for (const b of B) {
+    S.bodyPos(B, b.i, ts, p); const q = scr(p[0], p[1], ts);
+    const rad = Math.max(b.i === 0 ? 5 : 3, b.r * view.sc);
+    if (b.i === 0) { const gr = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], rad * 3); gr.addColorStop(0, 'rgba(255,211,107,.6)'); gr.addColorStop(1, 'rgba(255,211,107,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(q[0], q[1], rad * 3, 0, 7); ctx.fill(); }
+    if (b.i !== 0 && view.sc * b.soi > 14) { ctx.strokeStyle = b.color + '33'; ctx.setLineDash([2, 5]); ctx.beginPath(); ctx.arc(q[0], q[1], b.soi * view.sc, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(q[0], q[1], rad, 0, 7); ctx.fill();
+    if (b.i === L.target) { ctx.strokeStyle = '#6df0a8'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(q[0], q[1], rad + 4, 0, 7); ctx.stroke(); }
+    if (b.i === L.home) { ctx.strokeStyle = '#8fb8ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(q[0], q[1], rad + 4, 0, 7); ctx.stroke(); }
+    ctx.fillStyle = '#c3d0f5'; ctx.font = '12px ui-monospace,monospace'; ctx.fillText(b.name, q[0] + rad + 6, q[1] + 4);
+  }
+
+  // ship at ts
+  const sh = shipAt(Math.min(ts, pred.tEnd)); const sq = scr(sh[0], sh[1], Math.min(ts, pred.tEnd));
+  const ang = Math.atan2(-(sh[3]), sh[2]);
+  ctx.save(); ctx.translate(sq[0], sq[1]); ctx.rotate(Math.atan2(-sh[3], sh[2]));
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-6, 5); ctx.lineTo(-3, 0); ctx.lineTo(-6, -5); ctx.closePath(); ctx.fill(); ctx.restore();
+
+  // burn nodes + arrows
+  nodes.forEach((nd, i) => {
+    const inf = pred.ninfo[i]; if (!inf) return;
+    const q = scr(inf.x, inf.y, nd.t);
+    const selected = i === sel;
+    // arrow tip
+    const tipw = [(inf.px * nd.pro + inf.lx * nd.rad) , (inf.py * nd.pro + inf.ly * nd.rad)];
+    const tip = [q[0] + tipw[0] * APX, q[1] - tipw[1] * APX];
+    ctx.strokeStyle = '#ffb347'; ctx.lineWidth = selected ? 3 : 2;
+    if (selected) { // basis guides
+      ctx.globalAlpha = .35; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(q[0] - inf.px * 60, q[1] + inf.py * 60); ctx.lineTo(q[0] + inf.px * 60, q[1] - inf.py * 60); ctx.moveTo(q[0] - inf.lx * 60, q[1] + inf.ly * 60); ctx.lineTo(q[0] + inf.lx * 60, q[1] - inf.ly * 60); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffb34799'; ctx.font = '10px ui-monospace'; ctx.fillText('pro', q[0] + inf.px * 62, q[1] - inf.py * 62); ctx.fillText('rad', q[0] + inf.lx * 62, q[1] - inf.ly * 62);
+    }
+    ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(tip[0], tip[1]); ctx.stroke();
+    ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(tip[0], tip[1], selected ? 7 : 5, 0, 7); ctx.fill();
+    ctx.fillStyle = selected ? '#fff' : '#0b1226'; ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q[0], q[1], selected ? 8 : 6, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffb347'; ctx.font = '11px ui-monospace'; ctx.fillText((i + 1) + '  ' + Math.hypot(nd.pro, nd.rad).toFixed(2), q[0] + 10, q[1] + 16);
+  });
+  // hover hint
+  if (hoverPt) { ctx.strokeStyle = '#ffffff88'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(hoverPt.x, hoverPt.y, 7, 0, 7); ctx.stroke(); }
+}
+
+// ---------- interaction ----------
+let hoverPt = null, drag = null;
+function nearestOnPath(mx, my, maxd) {
+  const pts = pred.pts, n = pts.length / 5; let best = null, bd = maxd * maxd;
+  for (let k = 0; k < n; k += 1) { const t = pts[k * 5]; const q = scr(pts[k * 5 + 1], pts[k * 5 + 2], t); const dx = q[0] - mx, dy = q[1] - my, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = { t, x: q[0], y: q[1] }; } }
+  return best;
+}
+function hit(mx, my) {
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const nd = nodes[i], inf = pred.ninfo[i]; if (!inf) continue; const q = scr(inf.x, inf.y, nd.t);
+    const tip = [q[0] + (inf.px * nd.pro + inf.lx * nd.rad) * APX, q[1] - (inf.py * nd.pro + inf.ly * nd.rad) * APX];
+    if (Math.hypot(mx - tip[0], my - tip[1]) < 12 && (Math.hypot(nd.pro, nd.rad) > 0.001 || i === sel)) return { i, part: 'tip' };
+    if (Math.hypot(mx - q[0], my - q[1]) < 11) return { i, part: 'dot' };
+  }
+  return null;
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+const pointers = new Map(); let pinch0 = 0;
+cv.addEventListener('pointerdown', e => {
+  audio(); cv.setPointerCapture(e.pointerId); const [mx, my] = pos(e); pointers.set(e.pointerId, [mx, my]);
+  if (pointers.size === 2) { const a = [...pointers.values()]; pinch0 = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); drag = null; return; }
+  const h = hit(mx, my);
+  if (h) { sel = h.i; drag = { kind: h.part, i: h.i }; showNodePanel(); }
+  else { const np = nearestOnPath(mx, my, 12); drag = { kind: 'pan', sx: mx, sy: my, ox: view.ox, oy: view.oy, moved: false, np }; }
+});
+cv.addEventListener('pointermove', e => {
+  const [mx, my] = pos(e);
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [mx, my]);
+  if (pointers.size === 2) { const a = [...pointers.values()]; const d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); if (pinch0 > 0) { zoom(d / pinch0, (a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2); pinch0 = d; } return; }
+  if (!drag) { const h = hit(mx, my); const np = h ? null : nearestOnPath(mx, my, 12); hoverPt = np; cv.style.cursor = h ? 'pointer' : np ? 'copy' : 'grab'; return; }
+  if (drag.kind === 'pan') {
+    const dx = mx - drag.sx, dy = my - drag.sy; if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (drag.moved) { view.ox = drag.ox - dx / view.sc; view.oy = drag.oy + dy / view.sc; }
+  } else if (drag.kind === 'tip') {
+    const nd = nodes[drag.i], inf = pred.ninfo[drag.i]; if (!inf) return;
+    const q = scr(inf.x, inf.y, nd.t); const w = [(mx - q[0]) / APX, -(my - q[1]) / APX];
+    nd.pro = w[0] * inf.px + w[1] * inf.py; nd.rad = w[0] * inf.lx + w[1] * inf.ly;
+    replanKeep(drag.i);
+  } else if (drag.kind === 'dot') {
+    const np = nearestOnPath(mx, my, 60); if (np) { nodes[drag.i].t = Math.max(0.01, np.t); replanKeep(drag.i); }
+  }
+});
+function replanKeep(i) { const nd = nodes[i]; replan(); sel = nodes.indexOf(nd); showNodePanel(); }
+cv.addEventListener('pointerup', e => {
+  const [mx, my] = pos(e); pointers.delete(e.pointerId); pinch0 = 0;
+  if (drag && drag.kind === 'pan' && !drag.moved) {
+    if (drag.np) { addNode(drag.np.t); } else { sel = -1; showNodePanel(); }
+  } else if (drag && (drag.kind === 'tip' || drag.kind === 'dot')) sfx.click();
+  drag = null;
+});
+cv.addEventListener('pointerleave', () => { hoverPt = null; });
+cv.addEventListener('wheel', e => { e.preventDefault(); const [mx, my] = pos(e); zoom(e.deltaY < 0 ? 1.18 : 1 / 1.18, mx, my); }, { passive: false });
+function addNode(t) {
+  const nd = { t, pro: 0, rad: 0 }; nodes.push(nd); replan(); sel = nodes.indexOf(nd); showNodePanel(); sfx.add();
+}
+function showNodePanel() {
+  const p = $('nodepanel');
+  if (sel < 0 || !nodes[sel]) { p.style.display = 'none'; return; }
+  const nd = nodes[sel], inf = pred.ninfo[sel]; p.style.display = 'block';
+  $('nIdx').textContent = '#' + (sel + 1); $('nT').textContent = 'T+' + nd.t.toFixed(1);
+  $('nPro').textContent = nd.pro.toFixed(3); $('nRad').textContent = nd.rad.toFixed(3); $('nDv').textContent = Math.hypot(nd.pro, nd.rad).toFixed(3);
+  $('nDom').textContent = inf ? B[inf.dom].name : '—';
+}
+function delSel() { if (sel >= 0 && nodes[sel]) { nodes.splice(sel, 1); sel = -1; replan(); showNodePanel(); sfx.del(); } }
+$('bDel').onclick = delSel;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.key !== ' ') { /* allow slider keys */ }
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); togglePlay(); }
+  else if (k === 'Delete' || k === 'Backspace') delSel();
+  else if (k === 'f' || k === 'F') cycleFrame();
+  else if (k === 'Home') fit();
+  else if (k === 'm' || k === 'M') toggleSound();
+  else if (k === '+' || k === '=') zoom(1.25); else if (k === '-') zoom(1 / 1.25);
+  else if (k === 'Escape') { sel = -1; showNodePanel(); $('help').style.display = 'none'; }
+  else if (sel >= 0 && nodes[sel] && k.startsWith('Arrow')) {
+    e.preventDefault(); const st = e.shiftKey ? 0.1 : 0.01, nd = nodes[sel];
+    if (k === 'ArrowUp') nd.pro += st; if (k === 'ArrowDown') nd.pro -= st; if (k === 'ArrowLeft') nd.rad += st; if (k === 'ArrowRight') nd.rad -= st;
+    replanKeep(sel);
+  }
+});
+function cycleFrame() { frame = (frame + 1) % B.length; view.ox = view.oy = 0; if (frame === 0) fit(); else view.sc = Math.min(W, H) * 0.4 / (Math.max(B[frame].soi, 40) * (frame === L.home ? 0.6 : 1)); updateFrameBtn(); }
+function togglePlay() { if (ts >= L.horizon - .1 || (pred.status !== 'flying' && ts >= pred.tEnd - .05)) ts = 0; playing = !playing; $('bPlay').textContent = playing ? '❚❚ Pause' : '▶ Play'; audio(); }
+function toggleSound() { soundOn = !soundOn; if (master) master.gain.value = soundOn ? .5 : 0; $('bSound').style.opacity = soundOn ? 1 : .4; toast(soundOn ? 'Sound on' : 'Sound off'); }
+let toastT; function toast(s) { const t = $('toast'); t.textContent = s; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 1600); }
+
+$('bPlay').onclick = togglePlay;
+$('bSpeed').onclick = () => { speed = speed === 1 ? 4 : speed === 4 ? 16 : speed === 16 ? 0.25 : 1; $('bSpeed').textContent = '×' + speed; };
+$('bFrame').onclick = cycleFrame; $('bFit').onclick = fit;
+$('bZin').onclick = () => zoom(1.4); $('bZout').onclick = () => zoom(1 / 1.4);
+$('bReset').onclick = () => { nodes = []; sel = -1; replan(); showNodePanel(); sfx.del(); };
+$('bSound').onclick = toggleSound;
+$('bHelp').onclick = () => $('help').style.display = 'block'; $('bHelpClose').onclick = () => $('help').style.display = 'none';
+$('bMenu').onclick = () => { buildMenu(); $('menu').style.display = 'flex'; };
+$('bMenuClose').onclick = () => $('menu').style.display = 'none';
+$('bNext').onclick = () => loadLevel(li + 1); $('bWinClose').onclick = () => $('win').style.display = 'none';
+$('bStart').onclick = () => { $('title').style.display = 'none'; audio(); sfx.click(); if (!localStorage.getItem('slingshot-seen')) { $('help').style.display = 'block'; localStorage.setItem('slingshot-seen', 1); } };
+$('scrub').oninput = e => { ts = +e.target.value; playing = false; $('bPlay').textContent = '▶ Play'; };
+function buildMenu() {
+  const m = $('lvlist'); m.innerHTML = '';
+  LV.forEach((l, i) => {
+    const unlocked = i === 0 || saved[i - 1];
+    const d = document.createElement('div'); d.className = 'panel lv'; d.style.position = 'relative';
+    const s = saved[i] || 0;
+    d.innerHTML = '<div><div class="t">' + (i + 1) + '. ' + l.name + '</div><div class="s">' + (unlocked ? 'Terra → ' + l.bodies[l.target].name : 'Locked — capture a target in the previous mission') + '</div></div><div class="st">' + (s ? '★'.repeat(s) + '☆'.repeat(3 - s) : '') + '</div>';
+    if (unlocked) { d.style.cursor = 'pointer'; d.onclick = () => { $('menu').style.display = 'none'; loadLevel(i); }; } else d.style.opacity = .45;
+    m.appendChild(d);
+  });
+}
+
+// ---------- loop ----------
+let last = performance.now(), lastBurnT = -1;
+function frameLoop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) {
+    const prev = ts; ts += dt * 12 * speed; // 12 sim-seconds per real second at ×1
+    const endT = Math.min(L.horizon, pred.status !== 'flying' ? pred.tEnd + 6 : L.horizon);
+    for (const n of nodes) if (n.t > prev && n.t <= ts) sfx.burn();
+    if (ts >= endT) { ts = endT; playing = false; $('bPlay').textContent = '▶ Play'; if (pred.status === 'crash') sfx.fail(); }
+    $('scrub').value = ts;
+  } else $('scrub').value = ts;
+  $('time').textContent = 'T+' + ts.toFixed(0) + ' / ' + L.horizon;
+  draw(now); requestAnimationFrame(frameLoop);
+}
+resize(); loadLevel(0); buildMenu(); requestAnimationFrame(frameLoop);
+window.__dbg = { scr, ninfo: () => pred.ninfo, get nodes() { return nodes; }, addNode, replan, get pred() { return pred; }, loadLevel, zoom, view, focusOn, get ts() { return ts; }, set ts(v) { ts = v; } };
+})();
+</script>
+</body>
+</html>
